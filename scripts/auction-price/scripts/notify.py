@@ -42,6 +42,8 @@ def format_item(item):
     else:
         lines.append(f"💰 Giá khởi điểm: <b>{_esc(item['startPriceStr'])}</b>")
         lines.append(f"🔖 Đặt trước: {_esc(item['depositStr'])}")
+    lines.append(f"🏢 Tổ chức ĐG: {_esc(item.get('orgName', '—'))}")
+    lines.append(f"📆 Bắt đầu ĐK: {_fmt_date(item.get('regStart'))}")
     lines.append(f"⏰ Hết hạn ĐK: {_fmt_date(item.get('regEnd'))}")
     lines.append(f"🔗 <a href=\"{_esc(item['detailUrl'])}\">Xem chi tiết</a>")
     return "\n".join(lines)
@@ -110,10 +112,14 @@ if __name__ == "__main__":
         {"shortName": "Đấu giá nhà đất tại phường Linh Sơn, Thái Nguyên",
          "place": "phường Linh Sơn, tỉnh Thái Nguyên", "startPriceStr": "950,000,000 VNĐ",
          "depositStr": "190,000,000 VNĐ", "manualReview": False,
-         "detailUrl": "https://dgts.moj.gov.vn/...-592241.html", "regEnd": 1783675800000},
+         "orgName": "Công ty đấu giá hợp danh Hùng Dũng",
+         "detailUrl": "https://dgts.moj.gov.vn/...-592241.html",
+         "regStart": 1782262800000, "regEnd": 1783675800000},
         {"shortName": "Đấu giá mảnh đất tại phường Quyết Thắng, Thái Nguyên",
          "place": "phường Quyết Thắng", "manualReview": True,
-         "detailUrl": "https://dgts.moj.gov.vn/...-594653.html", "regEnd": 1784109600000},
+         "orgName": "Trung tâm dịch vụ đấu giá tài sản",
+         "detailUrl": "https://dgts.moj.gov.vn/...-594653.html",
+         "regStart": 1782693000000, "regEnd": 1784109600000},
     ]
     for m in build_messages(demo):
         print(m)

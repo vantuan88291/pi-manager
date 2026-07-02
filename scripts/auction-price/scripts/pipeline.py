@@ -31,6 +31,7 @@ def map_and_dedup(raw_items):
             "propertyName": name,
             "aucRegTimeStart": it.get("aucRegTimeStart"),
             "aucRegTimeEnd": it.get("aucRegTimeEnd"),
+            "org_name": it.get("org_name"),
         }
         existing = by_name.get(name)
         if existing is None or mapped["id"] < existing["id"]:
@@ -100,7 +101,9 @@ def build_auction_list():
             "depositStr": detail.get("strDeposit") or _fmt_vnd(deposit),
             "manualReview": manual,
             "detailUrl": api.build_detail_url(m),
+            "regStart": m.get("aucRegTimeStart"),
             "regEnd": m.get("aucRegTimeEnd"),
+            "orgName": m.get("org_name") or "—",
         })
 
     return results
