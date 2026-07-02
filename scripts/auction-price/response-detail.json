@@ -1,0 +1,27 @@
+{
+  "items": [
+    {
+      "auPropertyInfoId": 843735,
+      "propertyName": "Quyền sử dụng đất theo Giấy chứng nhận quyền sử dụng đất quyền sở hữu nhà ở và tài sản khác gắn liền với đất số DĐ 967754 do Sở Tài nguyên và Môi trường tỉnh Thái Nguyên cấp cho ông Đinh Văn Cường và bà Đào Thị Thanh Thuỷ ngày 14/01/2022, số vào sổ cấp GCN: CS 02615, thửa đất số 1255, tờ bản đồ số 7; địa chỉ: Phường Ba Hàng, Thị xã Phổ Yên ( nay là TDP 1, phường Phổ Yên), tỉnh Thái Nguyên; diện tích 226,0m2; Hình thức sử dụng: Sử dụng riêng; Mục đích sử dụng: Đất ở tại đô thị; Thời hạn sử dụng: Lâu dài; Nguồn gốc sử dụng: Nhận chuyển nhượng đất được Nhà nước giao đất có thu tiền sử dụng đất (chuyển nhượng cho ông Nguyễn Văn Toản ngày 15/5/2023).",
+      "propertyAmount": null,
+      "propertyStartPrice": 3444375600,
+      "detail": null,
+      "propertyQuality": null,
+      "deposit": 688875120,
+      "depositUnit": 0,
+      "propertyTypeId": "178",
+      "propertyTypeName": "Tài sản thi hành án theo quy định của pháp luật về thi hành án dân sự",
+      "auctionInfoId": 593642,
+      "propertyPlace": "TDP 1, phường Phổ Yên, tỉnh Thái Nguyên",
+      "fileCost": 0,
+      "strPropertyStartPrice": "3,444,375,600 VNĐ",
+      "strDeposit": "688,875,120 VNĐ",
+      "strFileCost": null
+    }
+  ],
+  "rowCount": 1,
+  "numberPerPage": 100,
+  "pageNumber": 1,
+  "pageCount": 1,
+  "pageList": [1]
+}

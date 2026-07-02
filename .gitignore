@@ -110,3 +110,10 @@ server/public/*
 *.log
 tmp/
 temp/
+
+# auction-price local secrets
+scripts/auction-price/config.py
+
+# Python
+__pycache__/
+*.pyc

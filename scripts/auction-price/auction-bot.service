@@ -1,0 +1,20 @@
+[Unit]
+Description=Auction Price Telegram Bot (dgts.moj.gov.vn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# TODO: sửa User + đường dẫn cho đúng máy Pi của bạn
+User=pi
+WorkingDirectory=/home/pi/pi-manager/scripts/auction-price
+# Đảm bảo `claude` nằm trong PATH (thêm thư mục chứa claude nếu cần)
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:/home/pi/.local/bin
+ExecStart=/usr/bin/python3 scripts/bot.py
+Restart=always
+RestartSec=5
+StandardOutput=append:/var/log/auction-bot.log
+StandardError=append:/var/log/auction-bot.log
+
+[Install]
+WantedBy=multi-user.target
