@@ -13,6 +13,12 @@ import config  # noqa: E402
 TG_LIMIT = 4096  # giới hạn ký tự 1 message Telegram
 VN_TZ = timezone(timedelta(hours=7))
 
+# Nhãn phân biệt nguồn gửi
+SOURCE_LABELS = {
+    "cron": "⏰ Tự động (định kỳ)",
+    "bot": "💬 Theo yêu cầu /info",
+}
+
 
 def _fmt_date(epoch_ms):
     if not epoch_ms:
@@ -49,11 +55,13 @@ def format_item(item):
     return "\n".join(lines)
 
 
-def build_messages(items):
+def build_messages(items, source=None):
     """Ghép các block thành 1 hoặc nhiều message (không vượt 4096 ký tự)."""
     ceiling = f"{config.PRICE_CEILING:,}"
+    src_line = f"{SOURCE_LABELS[source]}\n" if source in SOURCE_LABELS else ""
     header = (
         f"🏠 <b>Đấu giá tài sản — Thái Nguyên</b>\n"
+        f"{src_line}"
         f"📅 <i>Cập nhật: {_now_str()}</i>\n"
         f"Tìm thấy <b>{len(items)}</b> tài sản khớp tiêu chí (giá ≤ {ceiling})\n"
     )
@@ -88,19 +96,21 @@ def send_telegram(text, chat_id=None, bot_token=None):
         return json.loads(r.read())
 
 
-def send_list(items, chat_id=None, bot_token=None, notify_when_empty=None):
+def send_list(items, chat_id=None, bot_token=None, notify_when_empty=None, source=None):
     """Gửi toàn bộ danh sách. Trả số message đã gửi."""
     if notify_when_empty is None:
         notify_when_empty = getattr(config, "NOTIFY_WHEN_EMPTY", False)
 
     if not items:
         if notify_when_empty:
-            send_telegram("🏠 <b>Đấu giá tài sản — Thái Nguyên</b>\nHiện chưa có tài sản nào khớp tiêu chí.",
+            src_line = f"{SOURCE_LABELS[source]}\n" if source in SOURCE_LABELS else ""
+            send_telegram(f"🏠 <b>Đấu giá tài sản — Thái Nguyên</b>\n{src_line}"
+                          "Hiện chưa có tài sản nào khớp tiêu chí.",
                           chat_id, bot_token)
             return 1
         return 0
 
-    messages = build_messages(items)
+    messages = build_messages(items, source=source)
     for msg in messages:
         send_telegram(msg, chat_id, bot_token)
     return len(messages)

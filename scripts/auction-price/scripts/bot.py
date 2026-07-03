@@ -48,7 +48,7 @@ def handle_info(chat_id):
         notify.send_telegram(f"❌ Lỗi khi lấy dữ liệu đấu giá: {e}", chat_id=chat_id)
         return
     # bot luôn trả lời, kể cả khi rỗng
-    notify.send_list(results, chat_id=chat_id, notify_when_empty=True)
+    notify.send_list(results, chat_id=chat_id, notify_when_empty=True, source="bot")
 
 
 def handle_help(chat_id):

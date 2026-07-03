@@ -111,8 +111,11 @@ server/public/*
 tmp/
 temp/
 
-# auction-price local secrets
+# auction-price local secrets + runtime state
 scripts/auction-price/config.py
+scripts/auction-price/state/
+scripts/auction-price/cron.log
+scripts/auction-price/auction-bot.log
 
 # Python
 __pycache__/

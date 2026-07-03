@@ -29,6 +29,8 @@ DETAIL_BASE_URL = "https://dgts.moj.gov.vn/thong-bao-cong-khai-viec-dau-gia"
 # ── Hành vi ──────────────────────────────────────────────
 INCLUDE_ZERO_PRICE = True        # tài sản nhiều mảnh (giá=0) vẫn gửi kèm cảnh báo
 NOTIFY_WHEN_EMPTY  = False       # cron: có gửi tin khi không có kết quả không (mặc định im lặng)
+CRON_ONLY_NEW      = True        # cron: chỉ gửi tin MỚI (chưa gửi lần nào), tránh spam trùng
+                                 #   False = luôn gửi full list mỗi lần. (Bot /info luôn full, không bị ảnh hưởng)
 
 # ── Claude ───────────────────────────────────────────────
 CLAUDE_MODEL = "sonnet"
