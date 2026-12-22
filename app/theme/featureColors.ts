@@ -75,6 +75,11 @@ export const featureColors = {
     badgeLight: "#FEF3C7",
     badgeDark: "#78350F",
   },
+  terminal: {
+    accent: "#0EA5E9",
+    badgeLight: "#F0F9FF",
+    badgeDark: "#0C4A6E",
+  },
 } as const
 
 export type FeatureKey = keyof typeof featureColors

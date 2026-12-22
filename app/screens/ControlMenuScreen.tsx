@@ -46,6 +46,7 @@ interface MenuItem {
     | "FileManager"
     | "ModelUsage"
     | "ClaudeModel"
+    | "Terminal"
   action?: () => void
 }
 
@@ -140,6 +141,7 @@ export const ControlMenuScreen: FC<ControlMenuScreenProps> = function ControlMen
   const storageColors = getMenuIcon("storage")
   const modelUsageColors = getMenuIcon("modelUsage")
   const claudeModelColors = getMenuIcon("claudeModel")
+  const terminalColors = getMenuIcon("terminal")
 
   function getMenuIcon(feature: keyof typeof featureColors) {
     const { accent, badgeLight, badgeDark } = featureColors[feature]
@@ -322,6 +324,19 @@ export const ControlMenuScreen: FC<ControlMenuScreenProps> = function ControlMen
       },
       accentColor: claudeModelColors.accent,
       screen: "ClaudeModel",
+    },
+    {
+      id: "terminal",
+      titleTx: "controlMenu:terminal",
+      subtitleTx: "controlMenu:subtitles.terminal",
+      icon: {
+        font: "Ionicons",
+        name: "terminal",
+        color: terminalColors.accent,
+        badgeBg: terminalColors.badgeBg,
+      },
+      accentColor: terminalColors.accent,
+      screen: "Terminal",
     },
   ]
 

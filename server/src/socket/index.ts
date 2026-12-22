@@ -8,6 +8,7 @@ import { bluetoothModule } from "./modules/bluetooth.js"
 import { audioModule } from "./modules/audio.js"
 import { storageModule } from "./modules/storage.js"
 import { cronjobModule } from "./modules/cronjob.js"
+import { terminalModule } from "./modules/terminal.js"
 
 import type { ServerSocketModule } from "./types.js"
 
@@ -20,6 +21,7 @@ const modules: ServerSocketModule[] = [
   audioModule,
   storageModule,
   cronjobModule,
+  terminalModule,
 ]
 
 export function setupSocketServer(io: Server) {

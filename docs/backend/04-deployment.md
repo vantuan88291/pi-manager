@@ -70,6 +70,8 @@ Two systemd services on the Pi:
 ```
 ExecStart=/usr/bin/node /home/pi/pi-manager/server/dist/index.js
 Restart=always
+# Keeps terminal sessions (tmux) running when the service restarts
+KillMode=process
 Environment=NODE_ENV=production
 ```
 
@@ -78,6 +80,10 @@ Environment=NODE_ENV=production
 ExecStart=/usr/local/bin/cloudflared tunnel run pi-manager
 Restart=always
 ```
+
+The terminal needs `tmux` (persistent sessions) and a compiler for the native `node-pty` module:
+`sudo apt install tmux build-essential python3`. Run `npm rebuild node-pty` after upgrading Node.
+The shell runs as the owner of the repo directory, which must not be root.
 
 Both set to `enable` so they auto-start on boot.
 

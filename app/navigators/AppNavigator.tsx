@@ -32,6 +32,7 @@ import { FileEditorScreen } from "@/screens/FileEditorScreen"
 import { ModelUsageScreen } from "@/screens/ModelUsageScreen"
 import { UsageTrackerScreen } from "@/screens/UsageTrackerScreen"
 import { ClaudeModelScreen } from "@/screens/ClaudeModelScreen"
+import { TerminalScreen } from "@/screens/TerminalScreen"
 import { useSocket } from "@/services/socket/SocketContext"
 import { useEffect } from "react"
 
@@ -81,6 +82,7 @@ const AppStack = () => {
           <Stack.Screen name="ModelUsage" component={ModelUsageScreen} />
           <Stack.Screen name="UsageTracker" component={UsageTrackerScreen} />
           <Stack.Screen name="ClaudeModel" component={ClaudeModelScreen} />
+          <Stack.Screen name="Terminal" component={TerminalScreen} />
         </>
       ) : (
         <Stack.Screen name="TelegramAuth" component={TelegramAuthScreen} />

@@ -131,7 +131,26 @@ The client handles this in `socket.on("connect_error")` and shows the appropriat
     `SUBSYSTEM=="nvme", MODE="0664", GROUP="pimanager"` in `/etc/udev/rules.d/99-nvme.rules`,
     then add the service user to the `pimanager` group.
 
-### 4.9 Global Error Channel
+### 4.9 Terminal Module
+
+```typescript
+// Client → Server
+"terminal:start": (size: TerminalSize, ack: (error: TerminalError | null) => void) => void
+"terminal:input": (data: string) => void
+"terminal:resize": (size: TerminalSize) => void
+"terminal:read": (ack: (text: string) => void) => void // recent output as plain text
+"terminal:stop": () => void // disconnect, the shell keeps running
+"terminal:kill": () => void // end the shell and everything running in it
+
+// Server → Client
+"terminal:output": (data: string, done: () => void) => void // done() drives flow control
+"terminal:exit": (data: TerminalExit) => void
+```
+
+- Requires a whitelisted Telegram login; `DEBUG` sessions are refused.
+- Each user has one tmux session (socket `pi-manager`), so it survives app and server restarts.
+
+### 4.10 Global Error Channel
 
 ```typescript
 // Server → Client (any module can emit this)

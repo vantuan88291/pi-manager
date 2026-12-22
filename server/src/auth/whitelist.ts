@@ -33,7 +33,10 @@ class Whitelist {
   }
 
   private watch() {
-    fs.watch(WHITELIST_PATH, () => {
+    // Watch the directory: editors that save by renaming replace the file, and a watch on the file
+    // itself would stay on the old one
+    fs.watch(path.dirname(WHITELIST_PATH), (_event, filename) => {
+      if (filename !== path.basename(WHITELIST_PATH)) return
       console.log("[whitelist] file changed, reloading...")
       this.load()
     })
