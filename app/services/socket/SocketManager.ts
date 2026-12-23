@@ -38,9 +38,18 @@ class SocketManager {
   }
 
   connect(initData?: string) {
-    if (this.socket?.connected) return
+    this.initData = initData ?? this.initData
+    if (this.socket) {
+      // One socket for the lifetime of the app: a second one would stay open next to the first, and
+      // either of them dropping would log the user out. Only a refused socket needs a manual retry.
+      if (!this.socket.active) {
+        this.state = { ...this.state, status: "connecting", error: null }
+        this.notify()
+        this.socket.connect()
+      }
+      return
+    }
 
-    this.initData = initData ?? null
     console.log(
       "[SocketManager] Connect called with initData:",
       initData ? "YES (length: " + initData.length + ")" : "NO",
@@ -62,16 +71,27 @@ class SocketManager {
       reconnectionDelayMax: 30000,
       timeout: 10000,
       transports: ["websocket", "polling"],
-      auth: this.sessionToken ? { sessionToken: this.sessionToken } : initData ? { initData } : {},
+      // Evaluated on every (re)connect
+      auth: (callback) => {
+        if (this.sessionToken) callback({ sessionToken: this.sessionToken })
+        else callback(this.initData ? { initData: this.initData } : {})
+      },
     })
+    this.attachHandlers(this.socket)
+    this.socket.connect()
+  }
 
-    this.socket.on("connect", () => {
+  private attachHandlers(socket: Socket) {
+    // Also drops the listeners of the modules, which register again on every connect
+    socket.off()
+
+    socket.on("connect", () => {
       this.state = { ...this.state, status: "connected", error: null }
       this.notify()
-      this.modules.forEach((mod) => mod.register(this.socket!))
+      this.modules.forEach((mod) => mod.register(socket))
     })
 
-    this.socket.on(
+    socket.on(
       "auth:success",
       ({ user, sessionToken }: { user: TelegramUser; sessionToken: string }) => {
         this.sessionToken = sessionToken
@@ -85,19 +105,18 @@ class SocketManager {
       },
     )
 
-    this.socket.on("disconnect", () => {
+    socket.on("disconnect", () => {
       this.state = { ...this.state, status: "disconnected", isAuthenticated: false }
       this.notify()
       this.modules.forEach((mod) => mod.cleanup())
-      if (this.socket && this.sessionToken) {
-        this.socket.auth = { sessionToken: this.sessionToken }
-      }
+      this.attachHandlers(socket)
     })
 
-    this.socket.on("connect_error", (err: Error) => {
+    socket.on("connect_error", (err: Error) => {
       if (err.message === "SESSION_EXPIRED" && this.initData) {
         this.sessionToken = null
-        this.socket!.auth = { initData: this.initData }
+        // Socket.IO does not retry by itself after the server refused a connection
+        socket.connect()
         return
       }
       this.state = {
@@ -108,8 +127,6 @@ class SocketManager {
       }
       this.notify()
     })
-
-    this.socket.connect()
   }
 
   disconnect() {
