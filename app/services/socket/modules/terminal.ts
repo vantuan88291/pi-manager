@@ -1,9 +1,15 @@
 import { Socket } from "socket.io-client"
 
-import type { TerminalError, TerminalExit, TerminalSize } from "../../../../shared/types/terminal"
+import type {
+  TerminalError,
+  TerminalExit,
+  TerminalSize,
+  TerminalStartResult,
+  TerminalTabs,
+} from "../../../../shared/types/terminal"
 import type { SocketModule } from "../types"
 
-const START_TIMEOUT_MS = 10_000
+const REQUEST_TIMEOUT_MS = 10_000
 /** Well below the message size limit of Socket.IO, so large pastes get through */
 const INPUT_CHUNK_SIZE = 64 * 1024
 
@@ -49,20 +55,23 @@ class TerminalClientModule implements SocketModule {
     }
   }
 
-  start(size: TerminalSize): Promise<void> {
-    return new Promise((resolve, reject) => {
-      if (!this.socket) {
-        reject(new Error("Not connected"))
-        return
-      }
-      this.socket
-        .timeout(START_TIMEOUT_MS)
-        .emit("terminal:start", size, (timeout: Error | null, error?: TerminalError | null) => {
-          if (timeout) reject(timeout)
-          else if (error) reject(new Error(error.message))
-          else resolve()
-        })
-    })
+  listTabs(): Promise<TerminalTabs> {
+    return this.request("terminal:list", {})
+  }
+
+  /** Connects to a tab, creating it if needed. With null the server picks a free number. */
+  start(size: TerminalSize, tab: number | null): Promise<TerminalStartResult> {
+    return this.request("terminal:start", { ...size, tab })
+  }
+
+  /** Recent output as plain text. */
+  readText(tab: number): Promise<string> {
+    return this.request("terminal:read", { tab })
+  }
+
+  /** Ends the shell of a tab and everything running in it. */
+  kill(tab: number): Promise<void> {
+    return this.request("terminal:kill", { tab })
   }
 
   sendInput(data: string): void {
@@ -80,20 +89,25 @@ class TerminalClientModule implements SocketModule {
     this.socket?.emit("terminal:resize", size)
   }
 
-  /** Recent output as plain text. */
-  async readText(): Promise<string> {
-    if (!this.socket) return ""
-    return this.socket.timeout(START_TIMEOUT_MS).emitWithAck("terminal:read")
-  }
-
   /** Disconnects from the shell, which keeps running on the Pi. */
   stop(): void {
     this.socket?.emit("terminal:stop")
   }
 
-  /** Ends the shell and everything running in it. */
-  kill(): void {
-    this.socket?.emit("terminal:kill")
+  private request<T>(event: string, payload: object): Promise<T> {
+    return new Promise((resolve, reject) => {
+      if (!this.socket) {
+        reject(new Error("Not connected"))
+        return
+      }
+      this.socket
+        .timeout(REQUEST_TIMEOUT_MS)
+        .emit(event, payload, (timeout: Error | null, error?: TerminalError | null, result?: T) => {
+          if (timeout) reject(timeout)
+          else if (error) reject(new Error(error.message))
+          else resolve(result as T)
+        })
+    })
   }
 
   private handleOutput = (data: string, done: () => void) => {

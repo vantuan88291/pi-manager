@@ -432,8 +432,11 @@ const en = {
     exit: "Exit",
     copy: "Copy",
     copyHint: "Select text below to copy it",
-    exitTitle: "End this terminal session?",
-    exitMessage: "Everything still running in it will be stopped.",
+    detached: "Disconnected. This tab is still running on the Pi.",
+    endFailed: "Could not end this tab, it may still be running",
+    newTab: "New tab",
+    exitTitle: "End this terminal tab?",
+    exitMessage: "Everything still running in this tab will be stopped.",
     webOnly: "The terminal is only available in the web app.",
   },
   fileEditor: {

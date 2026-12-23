@@ -435,8 +435,11 @@ const vi: Translations = {
     exit: "Thoát",
     copy: "Copy",
     copyHint: "Nhấn giữ vào chữ bên dưới để chọn và copy",
-    exitTitle: "Đóng hẳn phiên terminal?",
-    exitMessage: "Mọi lệnh đang chạy trong phiên này sẽ dừng.",
+    detached: "Đã ngắt kết nối. Tab này vẫn đang chạy trên Pi.",
+    endFailed: "Không đóng được tab này, có thể nó vẫn đang chạy",
+    newTab: "Tab mới",
+    exitTitle: "Đóng hẳn tab terminal này?",
+    exitMessage: "Mọi lệnh đang chạy trong tab này sẽ dừng.",
     webOnly: "Terminal chỉ dùng được trên bản web.",
   },
   fileEditor: {

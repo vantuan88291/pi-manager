@@ -135,12 +135,15 @@ The client handles this in `socket.on("connect_error")` and shows the appropriat
 
 ```typescript
 // Client → Server
-"terminal:start": (size: TerminalSize, ack: (error: TerminalError | null) => void) => void
+// Requests: ack(error: TerminalError | null, result). Tabs are numbered 1-5.
+"terminal:list": (payload: {}, ack) => void // result: TerminalTabs
+"terminal:start": (options: TerminalStartOptions, ack) => void // result: TerminalStartResult
+"terminal:read": (payload: { tab: number }, ack) => void // result: recent output as plain text
+"terminal:kill": (payload: { tab: number }, ack) => void // end the shell and all it runs
+// These act on the tab this socket is connected to
 "terminal:input": (data: string) => void
 "terminal:resize": (size: TerminalSize) => void
-"terminal:read": (ack: (text: string) => void) => void // recent output as plain text
 "terminal:stop": () => void // disconnect, the shell keeps running
-"terminal:kill": () => void // end the shell and everything running in it
 
 // Server → Client
 "terminal:output": (data: string, done: () => void) => void // done() drives flow control
@@ -148,7 +151,7 @@ The client handles this in `socket.on("connect_error")` and shows the appropriat
 ```
 
 - Requires a whitelisted Telegram login; `DEBUG` sessions are refused.
-- Each user has one tmux session (socket `pi-manager`), so it survives app and server restarts.
+- Each tab is a tmux session (socket `pi-manager`), so it survives app and server restarts.
 
 ### 4.10 Global Error Channel
 

@@ -8,11 +8,19 @@ import { Header } from "@/components/Header"
 import { Screen } from "@/components/Screen"
 import { TerminalView } from "@/components/Terminal/TerminalView"
 import { Text } from "@/components/Text"
-import { useTerminal } from "@/hooks/useTerminal"
+import { type TerminalStatus, useTerminal } from "@/hooks/useTerminal"
+import type { TxKeyPath } from "@/i18n"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { useAppTheme } from "@/theme/context"
 import { $styles } from "@/theme/styles"
 import type { ThemedStyle } from "@/theme/types"
+
+const STATUS_TX: Partial<Record<TerminalStatus, TxKeyPath>> = {
+  exited: "terminal:sessionEnded",
+  detached: "terminal:detached",
+  error: "terminal:startFailed",
+  endFailed: "terminal:endFailed",
+}
 
 export const TerminalScreen: FC<AppStackScreenProps<"Terminal">> = function TerminalScreen({
   navigation,
@@ -20,20 +28,27 @@ export const TerminalScreen: FC<AppStackScreenProps<"Terminal">> = function Term
   const { themed } = useAppTheme()
   const { t } = useTranslation()
   const copyScrollRef = useRef<ScrollView>(null)
-  const [isExitModalVisible, setIsExitModalVisible] = useState(false)
+  /** The tab that the exit dialog is about, which may stop being the active one meanwhile */
+  const [exitTab, setExitTab] = useState<number | null>(null)
   const {
     viewRef,
     status,
     error,
     isCtrlActive,
-    start,
+    tabs,
+    activeTab,
+    hasTabs,
+    canAddTab,
+    selectTab,
+    addTab,
+    restart,
     handleReady,
     handleResize,
     handleInput,
     sendKey,
     sendArrow,
     toggleCtrl,
-    endSession,
+    endTab,
     copyText,
     openCopyView,
     closeCopyView,
@@ -56,21 +71,22 @@ export const TerminalScreen: FC<AppStackScreenProps<"Terminal">> = function Term
     { label: "→", onPress: () => sendArrow("C") },
   ]
 
-  const hasEnded = status === "exited" || status === "error"
+  const statusTx = STATUS_TX[status]
 
   const exitModalButtons: AlertButton[] = [
     {
       text: t("common:cancel"),
       style: "cancel",
-      onPress: () => setIsExitModalVisible(false),
+      onPress: () => setExitTab(null),
     },
     {
       text: t("terminal:exit"),
       style: "destructive",
-      onPress: () => {
-        setIsExitModalVisible(false)
-        endSession()
-        navigation.goBack()
+      onPress: async () => {
+        setExitTab(null)
+        if (exitTab !== null && (await endTab(exitTab)) && navigation.isFocused()) {
+          navigation.goBack()
+        }
       },
     },
   ]
@@ -79,16 +95,43 @@ export const TerminalScreen: FC<AppStackScreenProps<"Terminal">> = function Term
     <Screen preset="fixed" contentContainerStyle={$styles.flex1}>
       <Header titleTx="terminal:title" leftIcon="back" onLeftPress={() => navigation.goBack()} />
 
-      {hasEnded && (
+      {hasTabs && (
+        <View style={themed($tabBar)}>
+          {tabs.map((tab) => (
+            <Pressable
+              key={tab}
+              accessibilityRole="tab"
+              aria-selected={tab === activeTab}
+              onPress={() => selectTab(tab)}
+              style={themed([$tab, tab === activeTab && $keyActive])}
+            >
+              <Text
+                size="xs"
+                text={String(tab)}
+                style={tab === activeTab ? themed($keyActiveText) : undefined}
+              />
+            </Pressable>
+          ))}
+          {canAddTab && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("terminal:newTab")}
+              onPress={addTab}
+              style={themed($tab)}
+            >
+              <Text size="xs" text="+" />
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      {!!statusTx && (
         <View style={themed($statusBar)}>
           <View style={$styles.flex1}>
-            <Text
-              size="xs"
-              tx={status === "exited" ? "terminal:sessionEnded" : "terminal:startFailed"}
-            />
+            <Text size="xs" tx={statusTx} />
             {!!error && <Text size="xs" color="error" text={error} />}
           </View>
-          <Button tx="terminal:restart" onPress={start} />
+          <Button tx="terminal:restart" onPress={restart} />
         </View>
       )}
 
@@ -118,7 +161,7 @@ export const TerminalScreen: FC<AppStackScreenProps<"Terminal">> = function Term
         )}
       </View>
 
-      <View style={$styles.row}>
+      <View style={themed([$styles.row, $actionBar])}>
         <ScrollView
           horizontal
           style={$styles.flex1}
@@ -141,9 +184,11 @@ export const TerminalScreen: FC<AppStackScreenProps<"Terminal">> = function Term
         <View style={themed($exitContainer)}>
           <Pressable
             accessibilityRole="button"
-            onPress={() =>
-              status === "exited" ? navigation.goBack() : setIsExitModalVisible(true)
-            }
+            onPress={() => {
+              // Without a tab there is nothing to end
+              if (status === "exited" || activeTab === null) navigation.goBack()
+              else setExitTab(activeTab)
+            }}
             style={themed([$key, $exitKey])}
           >
             <Text size="xs" color="error" tx="terminal:exit" />
@@ -152,11 +197,11 @@ export const TerminalScreen: FC<AppStackScreenProps<"Terminal">> = function Term
       </View>
 
       <AlertModal
-        visible={isExitModalVisible}
+        visible={exitTab !== null && tabs.includes(exitTab)}
         title={t("terminal:exitTitle")}
         message={t("terminal:exitMessage")}
         buttons={exitModalButtons}
-        onClose={() => setIsExitModalVisible(false)}
+        onClose={() => setExitTab(null)}
       />
     </Screen>
   )
@@ -168,6 +213,23 @@ const $statusBar: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.sm,
   paddingHorizontal: spacing.md,
   paddingBottom: spacing.xs,
+})
+
+const $tabBar: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  gap: spacing.xs,
+  paddingHorizontal: spacing.xs,
+  paddingBottom: spacing.xs,
+})
+
+const $tab: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  minWidth: 48,
+  minHeight: 36,
+  alignItems: "center",
+  justifyContent: "center",
+  borderRadius: 8,
+  borderWidth: 1,
+  borderColor: colors.border,
 })
 
 const $terminal: ThemedStyle<ViewStyle> = ({ spacing }) => ({
@@ -205,6 +267,11 @@ const $copyContent: TextStyle = {
   fontSize: 13,
   lineHeight: 18,
 }
+
+// Keeps the keys clear of the rounded corners and home indicator of iPhones
+const $actionBar: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  paddingBottom: spacing.lg,
+})
 
 const $keyBar: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,

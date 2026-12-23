@@ -8,7 +8,14 @@ import type { Server, Socket } from "socket.io"
 import { z } from "zod"
 import { whitelist } from "../../auth/whitelist.js"
 import type { ServerSocketModule } from "../types.js"
-import type { TerminalError, TerminalExit } from "../../../../shared/types/terminal.js"
+import type {
+  TerminalError,
+  TerminalExit,
+  TerminalStartResult,
+  TerminalTabs,
+} from "../../../../shared/types/terminal.js"
+
+const MAX_TERMINAL_TABS = 5
 
 // Flow control: stop reading from the PTY while the client is this far behind (characters)
 const PAUSE_THRESHOLD = 256 * 1024
@@ -21,6 +28,9 @@ const clampedInt = (min: number, max: number) =>
     .positive()
     .transform((value) => Math.min(Math.max(value, min), max))
 const sizeSchema = z.object({ cols: clampedInt(2, 500), rows: clampedInt(1, 300) })
+const tabNumber = z.number().int().min(1).max(MAX_TERMINAL_TABS)
+const tabSchema = z.object({ tab: tabNumber })
+const startSchema = sizeSchema.and(z.object({ tab: tabNumber.nullable() }))
 const inputSchema = z.string().min(1).max(512 * 1024)
 
 // This file is in <repo>/server/{src,dist}/socket/modules
@@ -34,10 +44,15 @@ const TMUX_PATH = "/usr/bin/tmux"
 /** SGR mouse report, sent by xterm.js for wheel and click events */
 const MOUSE_REPORT = /^\x1b\[<\d/
 
-type StartAck = (error: TerminalError | null) => void
+type Ack<T> = (error: TerminalError | null, result?: T) => void
+
+interface Connection {
+  terminal: IPty
+  tab: number
+}
 
 /** One terminal connection per socket */
-const terminals = new Map<string, IPty>()
+const connections = new Map<string, Connection>()
 
 /** Sessions that may be scrolled back. Shared by all devices attached to the same session. */
 const scrolledSessions = new Set<string>()
@@ -115,7 +130,7 @@ function getShellContext(): ShellContext {
 const TMUX = [TMUX_PATH, "-u", "-L", "pi-manager", "-f", "/dev/null"]
 
 /** tmux is only used to keep the shell alive, so everything visible about it is turned off. */
-function getAttachCommand(session: string, cwd: string): string[] {
+function getOptionCommands(): string[] {
   const options = [
     ["status", "off"],
     ["prefix", "None"],
@@ -131,36 +146,41 @@ function getAttachCommand(session: string, cwd: string): string[] {
   // Mouse actions other than scrolling (menus, tmux selections) would only get in the way
   const unboundKeys = ["MouseDrag1Pane", "MouseDown3Pane", "DoubleClick1Pane", "TripleClick1Pane"]
   return [
-    ...TMUX,
     "start-server",
     ";",
     ...options.flatMap(([name, value]) => ["set-option", "-g", name, value, ";"]),
     ...wheel("WheelUpPane", "scroll-up"),
     ...wheel("WheelDownPane", "scroll-down"),
     ...unboundKeys.flatMap((key) => ["unbind-key", "-T", "root", key, ";"]),
-    ...["new-session", "-A", "-s", session, "-c", cwd],
   ]
 }
 
-function runTmux(args: string[]): string {
+/** Throws when tmux reports an error, times out or cannot be started. */
+function execTmux(args: string[]): string {
+  const { asUser, env } = getShellContext()
+  const [file, fileArgs] = asUser([...TMUX, ...args])
+  return execFileSync(file, fileArgs, {
+    env: env as NodeJS.ProcessEnv,
+    encoding: "utf-8",
+    timeout: 5000,
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "ignore"],
+  })
+}
+
+/** For commands on a session that may not exist: returns null if tmux says so, throws otherwise. */
+function queryTmux(args: string[]): string | null {
   try {
-    const { asUser, env } = getShellContext()
-    const [file, fileArgs] = asUser([...TMUX, ...args])
-    return execFileSync(file, fileArgs, {
-      env: env as NodeJS.ProcessEnv,
-      encoding: "utf-8",
-      timeout: 2000,
-      maxBuffer: 16 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "ignore"],
-    })
-  } catch {
-    return "" // The session has already ended, or tmux is not installed
+    return execTmux(args)
+  } catch (error: any) {
+    if (error.status === 1) return null
+    throw error
   }
 }
 
 /** Recent output as plain text, with wrapped lines joined so that long URLs stay in one piece. */
 function readText(session: string): string {
-  const text = runTmux(["capture-pane", "-p", "-J", "-S", "-1000", "-t", `=${session}:`])
+  const text = queryTmux(["capture-pane", "-p", "-J", "-S", "-1000", "-t", `=${session}:`]) ?? ""
   return text.replace(/[ \t]+$/gm, "").trimEnd()
 }
 
@@ -169,24 +189,47 @@ function leaveScrollback(session: string) {
   scrolledSessions.delete(session)
   const target = `=${session}:`
   const cancel = `send-keys -t '${target}' -X cancel`
-  runTmux(["if-shell", "-F", "-t", target, "#{pane_in_mode}", cancel])
+  queryTmux(["if-shell", "-F", "-t", target, "#{pane_in_mode}", cancel])
 }
 
-const getSessionName = (userId: number) => `user-${userId}`
+const hasTmux = () => existsSync(TMUX_PATH)
 
-/** Attaches to the user's running session, or creates it. Without tmux it is a one-off shell. */
-function openTerminal(userId: number, size: { cols: number; rows: number }): IPty {
+/** One tmux session per tab. Tab 1 has no suffix. */
+const getSessionName = (userId: number, tab: number) =>
+  tab === 1 ? `user-${userId}` : `user-${userId}-${tab}`
+
+function getTabs(userId: number): TerminalTabs {
+  // A plain shell ends when its connection closes, so there is nothing to switch between
+  if (!hasTmux()) return { tabs: [1], maxTabs: 1 }
+  const names = queryTmux(["list-sessions", "-F", "#{session_name}"]) ?? ""
+  const sessions = new Set(names.split("\n"))
+  const all = Array.from({ length: MAX_TERMINAL_TABS }, (_, index) => index + 1)
+  return {
+    tabs: all.filter((tab) => sessions.has(getSessionName(userId, tab))),
+    maxTabs: MAX_TERMINAL_TABS,
+  }
+}
+
+function openTerminal(session: string, size: { cols: number; rows: number }): IPty {
   const context = getShellContext()
-  const session = getSessionName(userId)
-  const hasTmux = existsSync(TMUX_PATH)
   // Loaded on first use: it is a native module, and a broken build must not take the server down
   const pty = createRequire(import.meta.url)("node-pty") as typeof import("node-pty")
-  // tmux stays scrolled back while nobody is attached
-  if (hasTmux) leaveScrollback(session)
 
-  const [file, args] = context.asUser(
-    hasTmux ? getAttachCommand(session, context.cwd) : [context.shell, "-l"],
-  )
+  let command = [context.shell, "-l"]
+  if (hasTmux()) {
+    if (queryTmux(["has-session", "-t", `=${session}`]) === null) {
+      // Created before attaching, so that a second device asking for a new tab sees it as taken
+      const { cols, rows } = size
+      const newSession = ["new-session", "-d", "-s", session, "-c", context.cwd]
+      execTmux([...getOptionCommands(), ...newSession, "-x", String(cols), "-y", String(rows)])
+    } else {
+      // tmux stays scrolled back while nobody is attached
+      leaveScrollback(session)
+    }
+    command = [...TMUX, "attach-session", "-t", `=${session}`]
+  }
+
+  const [file, args] = context.asUser(command)
   return pty.spawn(file, args, {
     name: "xterm-256color",
     cwd: context.cwd,
@@ -197,32 +240,42 @@ function openTerminal(userId: number, size: { cols: number; rows: number }): IPt
 
 /** Closes the connection to the shell. With tmux the shell itself keeps running. */
 function closeTerminal(socket: Socket) {
-  const terminal = terminals.get(socket.id)
-  if (!terminal) return
-  terminals.delete(socket.id)
+  const connection = connections.get(socket.id)
+  if (!connection) return
+  connections.delete(socket.id)
   try {
-    terminal.kill()
+    connection.terminal.kill()
   } catch {
     // Already exited
   }
-  console.log(`[terminal] closed: ${socket.id}`)
+  console.log(`[terminal] closed: ${socket.id} (tab ${connection.tab})`)
 }
 
 /** For users who were removed from the whitelist while connected. */
-function revokeTerminal(socket: Socket) {
+function revokeTerminal(socket: Socket, tab: number) {
   closeTerminal(socket)
-  socket.emit("terminal:exit", { exitCode: 1 } satisfies TerminalExit)
+  socket.emit("terminal:exit", { tab, exitCode: 1, isRunning: true } satisfies TerminalExit)
   console.warn(`[terminal] access revoked for user ${socket.data.user?.id}`)
 }
 
-function pipeOutput(socket: Socket, terminal: IPty) {
+function isTabRunning(userId: number, tab: number): boolean {
+  if (!hasTmux()) return false
+  try {
+    return getTabs(userId).tabs.includes(tab)
+  } catch {
+    return true // Unknown: keep the tab visible rather than hide a running shell
+  }
+}
+
+function pipeOutput(socket: Socket, connection: Connection) {
+  const { terminal, tab } = connection
   let pending = 0
   let isPaused = false
 
   terminal.onData((data) => {
-    if (terminals.get(socket.id) !== terminal) return
+    if (connections.get(socket.id) !== connection) return
     if (!canUseTerminal(socket)) {
-      revokeTerminal(socket)
+      revokeTerminal(socket, tab)
       return
     }
     pending += data.length
@@ -240,10 +293,11 @@ function pipeOutput(socket: Socket, terminal: IPty) {
   })
 
   terminal.onExit(({ exitCode }) => {
-    if (terminals.get(socket.id) !== terminal) return
-    terminals.delete(socket.id)
-    socket.emit("terminal:exit", { exitCode } satisfies TerminalExit)
-    console.log(`[terminal] shell exited: ${socket.id} (code ${exitCode})`)
+    if (connections.get(socket.id) !== connection) return
+    connections.delete(socket.id)
+    const isRunning = isTabRunning(socket.data.user.id, tab)
+    socket.emit("terminal:exit", { tab, exitCode, isRunning } satisfies TerminalExit)
+    console.log(`[terminal] tab ${tab} ended: ${socket.id} (code ${exitCode})`)
   })
 }
 
@@ -251,74 +305,107 @@ export const terminalModule: ServerSocketModule = {
   name: "terminal",
 
   register(socket: Socket, _io: Server) {
-    socket.on("terminal:start", (payload: unknown, ack?: StartAck) => {
-      const reply: StartAck = (error) => {
-        if (typeof ack === "function") ack(error)
-      }
+    /** Registers a request that is only for allowed users, and turns exceptions into error replies. */
+    const onRequest = <T, R>(
+      event: string,
+      schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+      handler: (payload: T, userId: number) => R,
+    ) => {
+      socket.on(event, (payload: unknown, ack?: Ack<R>) => {
+        const reply: Ack<R> = (error, result) => {
+          if (typeof ack === "function") ack(error, result)
+        }
+        if (!canUseTerminal(socket)) {
+          console.warn(`[terminal] refused for user ${socket.data.user?.id}`)
+          reply({ code: "FORBIDDEN", message: "Terminal requires a whitelisted Telegram login" })
+          return
+        }
+        const parsed = schema.safeParse(payload)
+        if (!parsed.success) {
+          reply({ code: "INVALID_PAYLOAD", message: parsed.error.message })
+          return
+        }
+        try {
+          reply(null, handler(parsed.data, socket.data.user.id))
+        } catch (error: any) {
+          console.error(`[terminal] ${event} failed:`, error.message)
+          reply({ code: error.terminalCode ?? "TMUX_FAILED", message: error.message })
+        }
+      })
+    }
 
-      if (!canUseTerminal(socket)) {
-        console.warn(`[terminal] refused for user ${socket.data.user?.id}`)
-        reply({ code: "FORBIDDEN", message: "Terminal requires a whitelisted Telegram login" })
-        return
-      }
+    onRequest("terminal:list", z.object({}), (_payload, userId) => getTabs(userId))
 
-      const size = sizeSchema.safeParse(payload)
-      if (!size.success) {
-        reply({ code: "INVALID_PAYLOAD", message: size.error.message })
-        return
+    onRequest("terminal:start", startSchema, (options, userId): TerminalStartResult => {
+      const { cols, rows } = options
+      const { tabs, maxTabs } = getTabs(userId)
+      let tab = Math.min(options.tab ?? 1, maxTabs)
+      if (options.tab === null) {
+        while (tabs.includes(tab)) tab += 1
+        if (tab > maxTabs) {
+          throw Object.assign(new Error(`All ${maxTabs} tabs are in use`), {
+            terminalCode: "TAB_LIMIT",
+          })
+        }
       }
 
       closeTerminal(socket)
+      let terminal: IPty
       try {
-        const terminal = openTerminal(socket.data.user.id, size.data)
-        terminals.set(socket.id, terminal)
-        pipeOutput(socket, terminal)
-        console.log(`[terminal] opened by user ${socket.data.user.id} (pid ${terminal.pid})`)
-        reply(null)
+        terminal = openTerminal(getSessionName(userId, tab), { cols, rows })
       } catch (error: any) {
-        console.error("[terminal] spawn failed:", error)
-        reply({ code: "SPAWN_FAILED", message: error.message || "Failed to start shell" })
+        throw Object.assign(error, { terminalCode: "SPAWN_FAILED" })
       }
+      const connection = { terminal, tab }
+      connections.set(socket.id, connection)
+      pipeOutput(socket, connection)
+      console.log(`[terminal] tab ${tab} opened by user ${userId} (pid ${terminal.pid})`)
+      return { tab, ...getTabs(userId) }
+    })
+
+    onRequest("terminal:read", tabSchema, ({ tab }, userId) =>
+      hasTmux() ? readText(getSessionName(userId, tab)) : "",
+    )
+
+    // Unlike terminal:stop, this ends the shell and everything running in it
+    onRequest("terminal:kill", tabSchema, ({ tab }, userId) => {
+      if (connections.get(socket.id)?.tab === tab) closeTerminal(socket)
+      if (hasTmux()) queryTmux(["kill-session", "-t", `=${getSessionName(userId, tab)}`])
+      console.log(`[terminal] tab ${tab} ended by user ${userId}`)
     })
 
     socket.on("terminal:input", (payload: unknown) => {
       const input = inputSchema.safeParse(payload)
-      const terminal = terminals.get(socket.id)
-      if (!input.success || !terminal) return
+      const connection = connections.get(socket.id)
+      if (!input.success || !connection) return
       if (!canUseTerminal(socket)) {
-        revokeTerminal(socket)
+        revokeTerminal(socket, connection.tab)
         return
       }
-      const session = getSessionName(socket.data.user.id)
-      if (MOUSE_REPORT.test(input.data)) scrolledSessions.add(session)
-      else if (scrolledSessions.has(session)) leaveScrollback(session)
-      terminal.write(input.data)
+      const session = getSessionName(socket.data.user.id, connection.tab)
+      if (MOUSE_REPORT.test(input.data)) {
+        scrolledSessions.add(session)
+      } else if (scrolledSessions.has(session)) {
+        try {
+          leaveScrollback(session)
+        } catch (error: any) {
+          console.error("[terminal] could not leave scrollback:", error.message)
+        }
+      }
+      connection.terminal.write(input.data)
     })
 
     socket.on("terminal:resize", (payload: unknown) => {
       const size = sizeSchema.safeParse(payload)
       if (!size.success) return
       try {
-        terminals.get(socket.id)?.resize(size.data.cols, size.data.rows)
+        connections.get(socket.id)?.terminal.resize(size.data.cols, size.data.rows)
       } catch {
         // Shell exited between the lookup and the resize
       }
     })
 
     socket.on("terminal:stop", () => closeTerminal(socket))
-
-    socket.on("terminal:read", (ack?: (text: string) => void) => {
-      if (typeof ack !== "function") return
-      ack(canUseTerminal(socket) ? readText(getSessionName(socket.data.user.id)) : "")
-    })
-
-    // Unlike terminal:stop, this ends the shell and everything running in it
-    socket.on("terminal:kill", () => {
-      if (!canUseTerminal(socket)) return
-      closeTerminal(socket)
-      runTmux(["kill-session", "-t", `=${getSessionName(socket.data.user.id)}`])
-      console.log(`[terminal] session ended by user ${socket.data.user.id}`)
-    })
   },
 
   onSubscribe(_socket: Socket) {},
