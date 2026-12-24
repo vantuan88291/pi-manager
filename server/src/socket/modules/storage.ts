@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import type { Server, Socket } from "socket.io"
+import { shareResult } from "../../utils/shareResult.js"
 import type { ServerSocketModule } from "../types.js"
 import type { StorageStatus, StorageHealth, Partition } from "../../../../shared/types/storage.js"
 
@@ -168,6 +169,9 @@ async function getStorageStatus(): Promise<StorageStatus> {
   }
 }
 
+// For polling only; actions read the current state directly
+const sharedStorageStatus = shareResult(getStorageStatus, POLL_INTERVAL_MS * 0.9)
+
 export const storageModule: ServerSocketModule = {
   name: "storage",
 
@@ -198,7 +202,7 @@ export const storageModule: ServerSocketModule = {
     subscribers.set(socket.id, subscriber)
     
     // Initial status
-    getStorageStatus().then((status) => {
+    sharedStorageStatus().then((status) => {
       console.log('[storage] initial status:', status)
       socket.emit("storage:status", status)
     })
@@ -211,7 +215,7 @@ export const storageModule: ServerSocketModule = {
       }
       
       try {
-        const status = await getStorageStatus()
+        const status = await sharedStorageStatus()
         socket.emit("storage:status", status)
       } catch (err) {
         console.error('[storage] poll error:', err)

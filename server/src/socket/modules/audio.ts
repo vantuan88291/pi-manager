@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import type { Server, Socket } from "socket.io"
+import { shareResult } from "../../utils/shareResult.js"
 import type { ServerSocketModule } from "../types.js"
 import type { 
   AudioStatus, 
@@ -259,6 +260,9 @@ async function testSound(): Promise<AudioTestSoundResponse> {
   })
 }
 
+// For polling only; actions read the current state directly
+const sharedAudioStatus = shareResult(getAudioStatus, POLL_INTERVAL_MS * 0.9)
+
 export const audioModule: ServerSocketModule = {
   name: "audio",
 
@@ -324,7 +328,7 @@ export const audioModule: ServerSocketModule = {
     subscribers.set(socket.id, subscriber)
     
     // Initial status
-    getAudioStatus().then((status) => {
+    sharedAudioStatus().then((status) => {
       console.log('[audio] initial status:', status)
       socket.emit("audio:status", status)
     })
@@ -337,7 +341,7 @@ export const audioModule: ServerSocketModule = {
       }
       
       try {
-        const status = await getAudioStatus()
+        const status = await sharedAudioStatus()
         socket.emit("audio:status", status)
       } catch (err) {
         console.error('[audio] poll error:', err)

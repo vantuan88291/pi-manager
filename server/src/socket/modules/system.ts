@@ -1,7 +1,10 @@
 import si from "systeminformation"
 import { exec } from "node:child_process"
+import { readFile } from "node:fs/promises"
+import { networkInterfaces } from "node:os"
 import { promisify } from "node:util"
 import type { Server, Socket } from "socket.io"
+import { shareResult } from "../../utils/shareResult.js"
 import type { ServerSocketModule } from "../types.js"
 import type { SystemStats, SystemInfo, ProcessInfo } from "../../../../shared/types/system.js"
 
@@ -11,12 +14,38 @@ const POLL_INTERVAL_MS = 2000
 // Track subscribers per socket
 const subscribers = new Set<string>()
 
-async function getSystemStats(): Promise<SystemStats> {
+// systeminformation runs nmcli synchronously for this, which blocks the whole server
+async function getNetworkInterfaces(): Promise<SystemStats["network"]> {
+  const readAttribute = (iface: string, name: string) =>
+    readFile(`/sys/class/net/${iface}/${name}`, "utf-8").then(
+      (value) => value.trim(),
+      () => "",
+    )
+
+  return Promise.all(
+    Object.entries(networkInterfaces()).map(async ([iface, addresses]) => {
+      const [mac, state, speed] = await Promise.all([
+        readAttribute(iface, "address"),
+        readAttribute(iface, "operstate"),
+        readAttribute(iface, "speed"),
+      ])
+      return {
+        iface,
+        ip4: addresses?.find((address) => address.family === "IPv4")?.address ?? "",
+        mac,
+        speed: Number(speed) > 0 ? Number(speed) : null,
+        isUp: state === "up",
+      }
+    }),
+  )
+}
+
+async function readSystemStats(): Promise<SystemStats> {
   const [cpu, mem, disk, network, temp, cpuInfo] = await Promise.all([
     si.currentLoad(),
     si.mem(),
     si.fsSize(),
-    si.networkInterfaces(),
+    getNetworkInterfaces(),
     si.cpuTemperature(),
     si.cpu(),
   ])
@@ -47,16 +76,12 @@ async function getSystemStats(): Promise<SystemStats> {
       mount: d.mount,
       percent: Math.round(d.use || 0),
     })),
-    network: network.map((n) => ({
-      iface: n.iface,
-      ip4: n.ip4 || "",
-      mac: n.mac || "",
-      speed: n.speed || null,
-      isUp: n.operstate === "up",
-    })),
+    network,
     uptime: Math.floor(process.uptime()),
   }
 }
+
+const getSystemStats = shareResult(readSystemStats, POLL_INTERVAL_MS * 0.9)
 
 async function getSystemInfo(): Promise<SystemInfo> {
   const [osInfo, system] = await Promise.all([si.osInfo(), si.system()])

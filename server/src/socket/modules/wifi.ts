@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import type { Server, Socket } from "socket.io"
+import { shareResult } from "../../utils/shareResult.js"
 import type { ServerSocketModule } from "../types.js"
 import type { WiFiNetwork, WiFiConnection, WiFiStatus, WiFiConnectRequest } from "../../../../shared/types/wifi.js"
 
@@ -252,6 +253,9 @@ async function connectToNetwork(ssid: string, password?: string): Promise<{ succ
   })
 }
 
+// For polling only; actions read the current state directly
+const sharedCurrentConnection = shareResult(getCurrentConnection, POLL_INTERVAL_MS * 0.9)
+
 export const wifiModule: ServerSocketModule = {
   name: "wifi",
 
@@ -330,7 +334,7 @@ export const wifiModule: ServerSocketModule = {
     subscribers.set(socket.id, subscriber)
     
     // Initial status
-    getCurrentConnection().then(async (connection) => {
+    sharedCurrentConnection().then(async (connection) => {
       console.log('[wifi] initial connection:', connection)
       const networks = await scanNetworks()
       subscriber.lastNetworks = networks
@@ -353,7 +357,7 @@ export const wifiModule: ServerSocketModule = {
       }
       
       try {
-        const connection = await getCurrentConnection()
+        const connection = await sharedCurrentConnection()
         
         // Send connection update WITH cached networks (don't clear!)
         socket.emit("wifi:status", {

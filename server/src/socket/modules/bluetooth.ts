@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import type { Server, Socket } from "socket.io"
+import { shareResult } from "../../utils/shareResult.js"
 import type { ServerSocketModule } from "../types.js"
 import type { 
   BluetoothDevice, 
@@ -311,6 +312,9 @@ async function togglePower(turnOn: boolean): Promise<{ success: boolean; error?:
   })
 }
 
+// For polling only; actions read the current state directly
+const sharedBluetoothStatus = shareResult(getBluetoothStatus, POLL_INTERVAL_MS * 0.9)
+
 export const bluetoothModule: ServerSocketModule = {
   name: "bluetooth",
 
@@ -400,7 +404,7 @@ export const bluetoothModule: ServerSocketModule = {
     subscribers.set(socket.id, subscriber)
     
     // Initial status
-    getBluetoothStatus().then((status) => {
+    sharedBluetoothStatus().then((status) => {
       console.log('[bluetooth] initial status:', status)
       socket.emit("bluetooth:status", status)
     })
@@ -413,7 +417,7 @@ export const bluetoothModule: ServerSocketModule = {
       }
       
       try {
-        const status = await getBluetoothStatus()
+        const status = await sharedBluetoothStatus()
         socket.emit("bluetooth:status", status)
       } catch (err) {
         console.error('[bluetooth] poll error:', err)
